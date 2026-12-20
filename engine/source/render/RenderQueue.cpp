@@ -1,8 +1,8 @@
 #include "render/RenderQueue.h"
 #include "render/Mesh.h"
 #include "render/Material.h"
-#include "graphics/GraphicsAPI.h"
-#include "graphics/ShaderProgram.h"
+#include "Graphics/GraphicsAPI.h"
+#include "Graphics/ShaderProgram.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -11,6 +11,13 @@ namespace eng
     void RenderQueue::Init()
     {
         m_mesh2D = Mesh::CreatePlane();
+    }
+
+    void RenderQueue::Clear()
+    {
+        m_commands.clear();
+        m_commands2D.clear();
+        m_commandsUI.clear();
     }
 
     void RenderQueue::Submit(const RenderCommand& command)
@@ -51,7 +58,7 @@ namespace eng
             graphicsAPI.UnbindMesh(command.mesh);
         }
 
-        m_commands.clear();
+        if (!m_retainCommands) { m_commands.clear(); }
 
         // 2D
         graphicsAPI.SetDepthTestEnabled(false);
@@ -77,7 +84,7 @@ namespace eng
         m_mesh2D->Unbind();
         graphicsAPI.SetBlendMode(BlendMode::Disabled);
         graphicsAPI.SetDepthTestEnabled(true);
-        m_commands2D.clear();
+        if (!m_retainCommands) { m_commands2D.clear(); }
 
         // UI
         graphicsAPI.SetDepthTestEnabled(false);
@@ -112,6 +119,6 @@ namespace eng
         }
         graphicsAPI.SetBlendMode(BlendMode::Disabled);
         graphicsAPI.SetDepthTestEnabled(true);
-        m_commandsUI.clear();
+        if (!m_retainCommands) { m_commandsUI.clear(); }
     }
 }

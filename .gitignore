@@ -4,6 +4,10 @@
 /build/
 /build-*/
 /out/
+/dist/
+/release-stage/
+__pycache__/
+*.pyc
 /bin/
 /lib/
 
@@ -91,6 +95,8 @@ Desktop.ini
 # ========================
 coursemaker_layout.ini
 highscores.json
+# Runs recorded by the course player (a project's runs/ folder)
+assets/runs/
 # Per-project editor state / autosaves (kept out of shared project folders)
 **/backups/
 **/.layout.ini

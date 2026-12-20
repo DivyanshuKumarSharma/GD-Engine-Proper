@@ -2,6 +2,7 @@
 
 #include "course/DrillResult.h"
 #include "course/GameState.h"
+#include "course/MusicPlayer.h"
 #include "drills/DrillDefinition.h"
 #include "stats/HighScoreStore.h"
 #include "stats/PlayerStats.h"
@@ -51,6 +52,12 @@ namespace game
         // headless self-test so a full course runs in seconds).
         void SetFastTransitions(bool fast);
 
+        // Per-drill music: starts at GO (the actual drill start), pauses and
+        // resumes with the game, stops on drill complete / restart / menu /
+        // director teardown. Track volume (the music bus applies on top).
+        void SetMusicVolume(float volume) { m_music.SetVolume(volume); }
+        const MusicPlayer& Music() const { return m_music; }
+
         // Input hooks routed from Game.
         void OnPausePressed();
         void OnConfirmPressed();   // "continue" / "retry" depending on state
@@ -68,10 +75,13 @@ namespace game
 
         // ---- Observation only (HudView + tests); never mutates state ----
         GameState State() const { return m_state; }
+        const Player* ActivePlayer() const { return m_player; }
         const DrillDefinition* CurrentDrillDefinition() const { return CurrentDrill(); }
         std::size_t CurrentDrillIndex() const { return m_currentDrill; }
         std::size_t DrillCount() const { return m_drills.size(); }
         const DrillRunner& Runner() const;
+        // For observers that subscribe to every resolved round (aim analysis).
+        ShootingController* Shooting() { return m_shooting.get(); }
         const PlayerStats& Stats() const { return m_stats; }
         double RunTimeSeconds() const;
         double DrillTimeSeconds() const;
@@ -83,6 +93,18 @@ namespace game
         const HighScores& Records() const { return m_highScores.Get(); }
 
         std::function<void()> onQuitRequested;
+
+        // When set, "start a run" requests (the menu's Play button, Confirm on
+        // the results screen) go to the host instead of starting in place. The
+        // standalone player uses it to rebuild a fresh world first, so every
+        // run starts from an identical state and can be recorded and verified.
+        std::function<void()> onRunRequested;
+        // Fired once when a run reaches the results screen (after scoring).
+        std::function<void()> onRunCompleted;
+
+        // Verification re-simulates someone's run: it must not write their
+        // score into this machine's high-score table. Default: true.
+        void SetPersistRecords(bool persist) { m_persistRecords = persist; }
 
     private:
         void EnterState(GameState next);
@@ -113,6 +135,7 @@ namespace game
         Stopwatch m_runTimer;
         Stopwatch m_drillTimer;
         HighScoreStore m_highScores;
+        MusicPlayer m_music;
 
         std::vector<DrillResult> m_drillResults;
         ScoreBreakdown m_finalScore;
@@ -126,5 +149,6 @@ namespace game
         float m_countdownRemaining = 0.0f;
         int m_countdownShown = 0;
         bool m_drillCompletePending = false;
+        bool m_persistRecords = true;
     };
 }

@@ -1,6 +1,6 @@
 #pragma once
-#include "input/InputManager.h"
-#include "graphics/GraphicsAPI.h"
+#include "Input/InputManager.h"
+#include "Graphics/GraphicsAPI.h"
 #include "graphics/Texture.h"
 #include "render/RenderQueue.h"
 #include "scene/Scene.h"
@@ -9,9 +9,11 @@
 #include "audio/AudioManager.h"
 #include "font/FontManager.h"
 #include "scene/components/ui/UIInputSystem.h"
+#include "systems/JobSystem.h"
 
 #include <memory>
 #include <chrono>
+#include <cstdint>
 
 struct GLFWwindow;
 namespace eng
@@ -47,6 +49,7 @@ namespace eng
         AudioManager& GetAudioManager();
         FontManager& GetFontManager();
         UIInputSystem& GetUIInputSystem();
+        systems::JobSystem& GetJobs() { return m_jobs; }
 
         void SetScene(const std::shared_ptr<Scene>& scene);
         const std::shared_ptr<Scene>& GetScene();
@@ -62,11 +65,37 @@ namespace eng
         // the scene's main camera (the editor supplies its free-fly camera).
         void SetCameraOverride(const CameraData* camera) { m_cameraOverride = camera; }
 
+        // --- Deterministic simulation clock ---
+        // ticksPerSecond > 0: physics and Application::Update run in fixed
+        // ticks of 1/ticksPerSecond (accumulated from wall time, at most
+        // kMaxTicksPerFrame per frame); rendering happens once per frame.
+        // 0 (default): the classic variable-step loop.
+        void SetFixedTimestep(double ticksPerSecond);
+        bool IsFixedTimestep() const { return m_tickSeconds > 0.0; }
+        double GetTickSeconds() const { return m_tickSeconds; }
+        std::uint64_t GetTickCount() const { return m_tickCount; }
+        // Fixed-step mode: run exactly this many ticks per frame, ignoring the
+        // wall clock (headless verification, fast-forwarded replays). 0 = real time.
+        void SetTicksPerFrameOverride(int ticks) { m_ticksPerFrameOverride = ticks; }
+        // Call before Init: hidden window and no vsync (verification runs).
+        void SetHeadless(bool headless) { m_headless = headless; }
+        bool IsHeadless() const { return m_headless; }
+        static constexpr int kMaxTicksPerFrame = 12;
+
     private:
+        void RunFixedTicks(float frameSeconds);
+
+        systems::JobSystem m_jobs;
+        bool m_applicationStarted = false;
         std::unique_ptr<Application> m_application;
         Framebuffer* m_sceneRenderTarget = nullptr;
         const CameraData* m_cameraOverride = nullptr;
         std::chrono::steady_clock::time_point m_lastTimePoint;
+        double m_tickSeconds = 0.0;
+        double m_tickAccumulator = 0.0;
+        std::uint64_t m_tickCount = 0;
+        int m_ticksPerFrameOverride = 0;
+        bool m_headless = false;
         GLFWwindow* m_window = nullptr;
         InputManager m_inputManager;
         GraphicsAPI m_graphicsAPI;

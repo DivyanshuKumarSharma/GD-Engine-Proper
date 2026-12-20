@@ -49,7 +49,15 @@ namespace eng
         void Submit(const RenderCommandUI& command);
         void Draw(GraphicsAPI& graphicsAPI, const CameraData& cameraData, const std::vector<LightData>& lights);
 
+        // Fixed-step mode: components submit during Update, so the queue is
+        // cleared at the start of every simulation tick (the last tick wins)
+        // and kept after drawing, so a frame that runs no tick redraws the
+        // last simulated state instead of an empty screen.
+        void Clear();
+        void SetRetainCommands(bool retain) { m_retainCommands = retain; }
+
     private:
+        bool m_retainCommands = false;
         std::vector<RenderCommand> m_commands;
         std::vector<RenderCommand2D> m_commands2D;
         std::vector<RenderCommandUI> m_commandsUI;

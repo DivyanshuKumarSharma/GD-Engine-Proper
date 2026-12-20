@@ -16,12 +16,12 @@ set(PROJECT_SOURCE_FILES
 	source/Engine.cpp
 	source/Application.h
 	source/Application.cpp
-	source/input/InputManager.h
-	source/input/InputManager.cpp
-	source/graphics/ShaderProgram.h
-	source/graphics/ShaderProgram.cpp
-	source/graphics/GraphicsAPI.h
-	source/graphics/GraphicsAPI.cpp
+	source/Input/InputManager.h
+	source/Input/InputManager.cpp
+	source/Graphics/ShaderProgram.h
+	source/Graphics/ShaderProgram.cpp
+	source/Graphics/GraphicsAPI.h
+	source/Graphics/GraphicsAPI.cpp
 	source/graphics/Texture.h
 	source/graphics/Texture.cpp
 	source/graphics/Framebuffer.h
@@ -107,6 +107,7 @@ endforeach()
 
 include_directories(source)
 add_library(${PROJECT_NAME} ${PROJECT_SOURCE_FILES})
+target_link_libraries(${PROJECT_NAME} EngineSystems)
 
 # Add GLFW library
 add_subdirectory(thirdparty/glfw-3.4 "${CMAKE_CURRENT_BINARY_DIR}/glfw_build")
@@ -118,6 +119,9 @@ add_subdirectory(thirdparty/glew/build/cmake "${CMAKE_CURRENT_BINARY_DIR}/glew_b
 include_directories(thirdparty/glew/include)
 set_property(TARGET glew_s PROPERTY FOLDER GLEW)
 set_property(TARGET glew PROPERTY FOLDER GLEW)
+# Only glew_s is linked. Do not build the vendor's unused DLL target: its
+# /NODEFAULTLIB flags fail with newer MSVC optimizations that emit memset.
+set_target_properties(glew PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
 
 # Add GLM library
 add_subdirectory(thirdparty/glm-1.0.1/glm)
@@ -193,6 +197,10 @@ option(BUILD_UNIT_TESTS OFF)
 option(BUILD_BULLET2_DEMOS OFF)
 option(BUILD_EXTRAS OFF)
 option(BUILD_SHARED_LIBS OFF)
+# Verified runs need bit-exact physics. Bullet defaults to /fp:fast on MSVC,
+# which lets the optimiser reassociate float maths differently per build
+# configuration (a Debug-recorded run diverged in Release by tick 19).
+set(USE_MSVC_FAST_FLOATINGPOINT OFF CACHE BOOL "Use MSVC /fp:fast option" FORCE)
 add_subdirectory(thirdparty/bullet3-3.25)
 target_include_directories(${PROJECT_NAME} PRIVATE thirdparty/bullet3-3.25/src)
 
@@ -205,11 +213,4 @@ target_link_libraries(${PROJECT_NAME}
     BulletCollision
     LinearMath
 	miniaudio
-)
-
-add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-	COMMAND ${CMAKE_COMMAND} -E copy_directory
-	${ASSETS_DIR}
-	${CMAKE_BINARY_DIR}/assets
-	VERBATIM
 )

@@ -33,7 +33,20 @@ namespace eng
         ~PhysicsManager();
 
         void Init();
+        // Variable-step update: Bullet substeps internally at 60 Hz.
         void Update(float deltaTime);
+        // Deterministic fixed tick: exactly one Bullet step of `stepSeconds`
+        // (no interpolation, no substep accumulator), then contact dispatch.
+        // The same sequence of Step() calls on a freshly reset world always
+        // produces the same state on the same build.
+        void Step(float stepSeconds);
+
+        // Throw the dynamics world away and build an empty one, so broadphase
+        // proxy ids, pair-cache order and solver state start from zero again.
+        // Only legal when nothing is registered (destroy the scene first);
+        // returns false and keeps the old world otherwise.
+        bool ResetWorld();
+        int GetObjectCount() const;
 
         void SetPaused(bool paused);
         bool IsPaused() const;
@@ -47,6 +60,9 @@ namespace eng
         btDiscreteDynamicsWorld* GetWorld();
 
     private:
+        void Simulate(float timeStep, int maxSubsteps, float fixedTimeStep);
+        void DispatchContacts();
+
         bool m_paused = false;
         std::unique_ptr<btBroadphaseInterface> m_broadphase;
         std::unique_ptr<btDefaultCollisionConfiguration> m_collisionConfig;

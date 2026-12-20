@@ -17,6 +17,12 @@ namespace eng
         // top of (or instead of) the scene. Default: no-op.
         virtual void OnPostRender() {}
 
+        // Fixed-step mode only (Engine::SetFixedTimestep): called at the start
+        // of every simulation tick, before physics and Update. This is where a
+        // replay injects the recorded input for `tick`, or a recorder captures
+        // the live input the tick is about to consume. Default: no-op.
+        virtual void BeforeTick(unsigned long long tick) { (void)tick; }
+
         void SetNeedsToBeClosed(bool value);
         bool NeedsToBeClosed() const;
 

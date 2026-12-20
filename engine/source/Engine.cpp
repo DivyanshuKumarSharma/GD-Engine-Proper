@@ -7,6 +7,10 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <iostream>
+#include <cstdlib>
+#include <algorithm>
+#include "systems/Profiler.h"
+#include "systems/FrameRecorder.h"
 
 namespace eng
 {
@@ -40,12 +44,17 @@ namespace eng
     {
         auto& inputManager = eng::Engine::GetInstance().GetInputManager();
 
-        inputManager.SetMousePositionOld(inputManager.GetMousePositionCurrent());
-
+        // Only the current position moves here; the delta baseline advances in
+        // InputManager::ClearStates, so every event in a frame is counted.
         glm::vec2 currentPos(static_cast<float>(xpos), static_cast<float>(ypos));
         inputManager.SetMousePositionCurrent(currentPos);
 
         inputManager.SetMousePositionChanged(true);
+    }
+
+    void scrollCallback(GLFWwindow* window, double /*xoffset*/, double yoffset)
+    {
+        eng::Engine::GetInstance().GetInputManager().AddScroll(static_cast<float>(yoffset));
     }
 
     void windowSizeCallback(GLFWwindow* window, int width, int height)
@@ -81,6 +90,10 @@ namespace eng
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
         glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
         glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+        if (m_headless)
+        {
+            glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        }
 
         m_window = glfwCreateWindow(width, height, "GameDevelopmentProject", nullptr, nullptr);
 
@@ -94,9 +107,14 @@ namespace eng
         glfwSetKeyCallback(m_window, keyCallback);
         glfwSetMouseButtonCallback(m_window, mouseButtonCallback);
         glfwSetCursorPosCallback(m_window, cursorPositionCallback);
+        glfwSetScrollCallback(m_window, scrollCallback);
         glfwSetWindowSizeCallback(m_window, windowSizeCallback);
 
         glfwMakeContextCurrent(m_window);
+        if (m_headless)
+        {
+            glfwSwapInterval(0);
+        }
 
         if (glewInit() != GLEW_OK)
         {
@@ -110,6 +128,7 @@ namespace eng
         m_audioManager.Init();
         m_rederQueue.Init();
         m_fontManager.Init();
+        m_applicationStarted = true;
         return m_application->Init();
     }
 
@@ -121,23 +140,37 @@ namespace eng
         }
 
         m_lastTimePoint = std::chrono::steady_clock::now();
+        systems::FrameRecorder frames;
+        const char* capturePath = std::getenv("GD_FRAME_CSV");
+        const char* limitText = std::getenv("GD_FRAME_LIMIT");
+        const int frameLimit = limitText ? std::max(0, std::atoi(limitText)) : 0;
+        int frameCount = 0;
 
         while (!glfwWindowShouldClose(m_window) && !m_application->NeedsToBeClosed())
         {
+            GD_ZONE("Engine frame");
+            const auto frameStart = std::chrono::steady_clock::now();
             glfwPollEvents();
 
             auto now = std::chrono::steady_clock::now();
             float deltaTime = std::chrono::duration<float>(now - m_lastTimePoint).count();
             m_lastTimePoint = now;
 
-            m_physicsManager.Update(deltaTime);
-
-            if (m_uiInputSystem.IsActive())
+            if (IsFixedTimestep())
             {
-                m_uiInputSystem.Update(deltaTime);
+                RunFixedTicks(deltaTime);
             }
+            else
+            {
+                m_physicsManager.Update(deltaTime);
 
-            m_application->Update(deltaTime);
+                if (m_uiInputSystem.IsActive())
+                {
+                    m_uiInputSystem.Update(deltaTime);
+                }
+
+                { GD_ZONE("Application update"); m_application->Update(deltaTime); }
+            }
 
             int width = 0;
             int height = 0;
@@ -191,7 +224,7 @@ namespace eng
                 lights = m_currentScene->CollectLights();
             }
 
-            m_rederQueue.Draw(m_graphicsAPI, cameraData, lights);
+            { GD_ZONE("Scene render"); m_rederQueue.Draw(m_graphicsAPI, cameraData, lights); }
 
             if (usingRenderTarget)
             {
@@ -203,18 +236,81 @@ namespace eng
 
             glfwSwapBuffers(m_window);
 
-            m_inputManager.ClearStates();
+            // Fixed-step mode consumes input per tick (RunFixedTicks); a frame
+            // that ran no tick keeps its edges for the next one.
+            if (!IsFixedTimestep())
+            {
+                m_inputManager.ClearStates();
+            }
+            if (capturePath) frames.Add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStart).count());
+            GD_FRAME();
+            if (frameLimit > 0 && ++frameCount >= frameLimit) break;
+        }
+        if (capturePath) {
+            try { frames.Write(capturePath); }
+            catch (const std::exception& e) { std::cerr << e.what() << std::endl; }
+        }
+    }
+
+    void Engine::SetFixedTimestep(double ticksPerSecond)
+    {
+        m_tickSeconds = ticksPerSecond > 0.0 ? 1.0 / ticksPerSecond : 0.0;
+        m_tickAccumulator = 0.0;
+        m_rederQueue.SetRetainCommands(IsFixedTimestep());
+    }
+
+    void Engine::RunFixedTicks(float frameSeconds)
+    {
+        int ticks = 0;
+        if (m_ticksPerFrameOverride > 0)
+        {
+            ticks = m_ticksPerFrameOverride;
+        }
+        else
+        {
+            // Clamp a stall so it can't snowball; past kMaxTicksPerFrame the
+            // simulation slows down rather than spiralling.
+            m_tickAccumulator += std::min(static_cast<double>(frameSeconds), 0.25);
+            ticks = static_cast<int>(m_tickAccumulator / m_tickSeconds);
+            if (ticks > kMaxTicksPerFrame)
+            {
+                ticks = kMaxTicksPerFrame;
+                m_tickAccumulator = 0.0;
+            }
+            else
+            {
+                m_tickAccumulator -= ticks * m_tickSeconds;
+            }
         }
 
-        m_application.reset(nullptr);
+        const float step = static_cast<float>(m_tickSeconds);
+        for (int i = 0; i < ticks && !m_application->NeedsToBeClosed(); ++i)
+        {
+            GD_ZONE("Simulation tick");
+            m_application->BeforeTick(m_tickCount);
+            m_rederQueue.Clear();
+            m_physicsManager.Step(step);
+            if (m_uiInputSystem.IsActive())
+            {
+                m_uiInputSystem.Update(step);
+            }
+            { GD_ZONE("Application update"); m_application->Update(step); }
+            m_inputManager.ClearStates();
+            ++m_tickCount;
+        }
     }
 
     void Engine::Destroy()
     {
         if (m_application)
         {
-            m_application->Destroy();
+            m_jobs.WaitIdle();
+            if (m_applicationStarted) m_application->Destroy();
+            m_applicationStarted = false;
             m_application.reset();
+            m_currentScene.reset();
+            m_textureManager.Clear();
+            m_fontManager.Clear();
             glfwTerminate();
             m_window = nullptr;
         }

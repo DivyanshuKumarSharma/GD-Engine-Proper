@@ -18,7 +18,18 @@ namespace game
             return;
         }
         m_running = true;
-        m_startPoint = Clock::now();
+        if (!m_simulationTime)
+        {
+            m_startPoint = Clock::now();
+        }
+    }
+
+    void Stopwatch::Advance(double seconds)
+    {
+        if (m_simulationTime && m_running && seconds > 0.0)
+        {
+            m_accumulatedSeconds += seconds;
+        }
     }
 
     void Stopwatch::Stop()
@@ -34,7 +45,7 @@ namespace game
     double Stopwatch::ElapsedSeconds() const
     {
         double elapsed = m_accumulatedSeconds;
-        if (m_running)
+        if (m_running && !m_simulationTime)
         {
             const std::chrono::duration<double> delta = Clock::now() - m_startPoint;
             elapsed += delta.count();

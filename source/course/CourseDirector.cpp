@@ -24,7 +24,12 @@ namespace game
         }
     }
 
-    CourseDirector::CourseDirector() = default;
+    CourseDirector::CourseDirector()
+    {
+        // Course timers count simulated time, never wall time (see Stopwatch).
+        m_runTimer.SetSimulationTime(true);
+        m_drillTimer.SetSimulationTime(true);
+    }
     CourseDirector::~CourseDirector() = default;
 
     void CourseDirector::SetFastTransitions(bool fast)
@@ -95,7 +100,11 @@ namespace game
                 {
                     if (auto* button = play->GetComponent<eng::ButtonComponent>())
                     {
-                        button->onClick = [this]() { StartRun(); };
+                        button->onClick = [this]()
+                        {
+                            if (onRunRequested) { onRunRequested(); }
+                            else { StartRun(); }
+                        };
                     }
                 }
                 if (auto* quit = owner->FindChildByName("QuitButton"))
@@ -113,6 +122,8 @@ namespace game
 
     void CourseDirector::Update(float deltaTime)
     {
+        m_runTimer.Advance(deltaTime);
+        m_drillTimer.Advance(deltaTime);
         UpdateState(deltaTime);
         RefreshHud();
     }
@@ -177,6 +188,7 @@ namespace game
         {
         case GameState::MainMenu:
         {
+            m_music.Stop();
             if (m_menuCanvas) { m_menuCanvas->SetActive(true); }
             SetMenuInputActive(true);
             if (m_player) { m_player->SetControlEnabled(false); }
@@ -235,11 +247,18 @@ namespace game
             m_runTimer.Start();          // resume; accumulates across the whole run
             m_drillCompletePending = false;
 
+            // Music starts at GO - the actual drill start, not the intro card.
+            if (const DrillDefinition* definition = CurrentDrill())
+            {
+                m_music.Play(definition->musicPath);
+            }
+
             log::Info("Drill", "GO");
             break;
         }
         case GameState::DrillComplete:
         {
+            m_music.Stop();
             m_drillTimer.Stop();
             m_runTimer.Stop();
             m_shooting->SetEnabled(false);
@@ -380,6 +399,7 @@ namespace game
     {
         m_state = GameState::RunComplete;
 
+        m_music.Stop();
         m_runTimer.Stop();
         m_shooting->SetEnabled(false);
         if (m_player) { m_player->SetControlEnabled(false); }
@@ -402,8 +422,11 @@ namespace game
         }
 
         m_finalScore = ScoreCalculator::Compute(summary);
-        m_finalRecords = m_highScores.Submit(
-            m_finalScore.total, summary.completionTimeSeconds, summary.accuracy);
+        if (m_persistRecords)
+        {
+            m_finalRecords = m_highScores.Submit(
+                m_finalScore.total, summary.completionTimeSeconds, summary.accuracy);
+        }
 
         log::Info("Course", "COURSE COMPLETE");
         log::Info("Score", "time " + FormatStopwatch(summary.completionTimeSeconds) +
@@ -415,6 +438,7 @@ namespace game
             " = " + std::to_string(m_finalScore.total));
         if (m_finalRecords.newHighScore) { log::Info("Score", "NEW HIGH SCORE"); }
         if (m_finalRecords.newBestTime) { log::Info("Score", "NEW BEST TIME"); }
+        if (onRunCompleted) { onRunCompleted(); }
     }
 
     void CourseDirector::RetryRun()
@@ -432,6 +456,7 @@ namespace game
 
     void CourseDirector::ResetRunState()
     {
+        m_music.Stop();
         m_runner->End();
         m_stats.Reset();
         m_statsAtDrillStart.Reset();
@@ -449,6 +474,7 @@ namespace game
         if (m_state == GameState::Playing)
         {
             m_state = GameState::Paused;
+            m_music.Pause();
             m_drillTimer.Stop();
             m_runTimer.Stop();
             m_shooting->SetEnabled(false);
@@ -460,6 +486,7 @@ namespace game
         else if (m_state == GameState::Paused)
         {
             m_state = GameState::Playing;
+            m_music.Resume();
             m_drillTimer.Start();
             m_runTimer.Start();
             m_shooting->SetEnabled(true);
@@ -490,7 +517,8 @@ namespace game
     {
         if (m_state == GameState::RunComplete)
         {
-            RetryRun();
+            if (onRunRequested) { onRunRequested(); }
+            else { RetryRun(); }
         }
         else if (m_state == GameState::DrillComplete)
         {

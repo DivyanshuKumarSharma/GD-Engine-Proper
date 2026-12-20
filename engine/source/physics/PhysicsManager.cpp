@@ -1,6 +1,9 @@
 #include "physics/PhysicsManager.h"
 #include "physics/RigidBody.h"
 #include "physics/CollisionObject.h"
+#include "Engine.h"
+#include "systems/Profiler.h"
+#include <cstdlib>
 
 #include <btBulletCollisionCommon.h>
 #include <btBulletDynamicsCommon.h>
@@ -42,15 +45,66 @@ namespace eng
 
     void PhysicsManager::Update(float deltaTime)
     {
+        GD_ZONE("Physics update");
         if (m_paused)
         {
             return;
         }
+        Simulate(deltaTime, 4, 1.0f / 60.0f);
+        DispatchContacts();
+    }
 
-        const btScalar fixedTimeStep = 1.0f / 60.0f;
-        const int maxSubsteps = 4;
-        m_world->stepSimulation(deltaTime, maxSubsteps, fixedTimeStep);
+    void PhysicsManager::Step(float stepSeconds)
+    {
+        GD_ZONE("Physics fixed step");
+        if (m_paused || stepSeconds <= 0.0f)
+        {
+            return;
+        }
+        // maxSubSteps == 0: Bullet advances by exactly stepSeconds once.
+        Simulate(stepSeconds, 0, stepSeconds);
+        DispatchContacts();
+    }
 
+    void PhysicsManager::Simulate(float timeStep, int maxSubsteps, float fixedTimeStep)
+    {
+        // Exclusive world ownership: no scene update, queries or callbacks run
+        // while Bullet steps. This is opt-in scheduling, not parallel Bullet.
+        const char* jobsFlag = std::getenv("GD_PHYSICS_JOBS");
+        if (jobsFlag && std::string(jobsFlag) == "1") {
+            auto step = Engine::GetInstance().GetJobs().Submit([this, timeStep, maxSubsteps, fixedTimeStep] {
+                GD_ZONE("Bullet worker step");
+                m_world->stepSimulation(timeStep, maxSubsteps, fixedTimeStep);
+            });
+            step.get();
+        } else {
+            GD_ZONE("Bullet main step");
+            m_world->stepSimulation(timeStep, maxSubsteps, fixedTimeStep);
+        }
+    }
+
+    bool PhysicsManager::ResetWorld()
+    {
+        if (m_world && m_world->getNumCollisionObjects() > 0)
+        {
+            return false;
+        }
+        m_world.reset();
+        m_solver.reset();
+        m_dispatcher.reset();
+        m_collisionConfig.reset();
+        m_broadphase.reset();
+        Init();
+        return true;
+    }
+
+    int PhysicsManager::GetObjectCount() const
+    {
+        return m_world ? m_world->getNumCollisionObjects() : 0;
+    }
+
+    void PhysicsManager::DispatchContacts()
+    {
         // process collisions
         auto dispatcher = m_world->getDispatcher();
         const auto numManifolds = dispatcher->getNumManifolds();

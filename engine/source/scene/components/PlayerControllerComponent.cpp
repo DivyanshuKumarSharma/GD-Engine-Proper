@@ -1,5 +1,5 @@
 #include "scene/components/PlayerControllerComponent.h"
-#include "input/InputManager.h"
+#include "Input/InputManager.h"
 #include "Engine.h"
 #include "physics/PhysicsManager.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -170,6 +170,15 @@ namespace eng
         m_owner->SetPosition(m_kinematicController->GetPosition());
     }
 
+    void PlayerControllerComponent::AddLookOffset(float pitchDegrees, float yawDegrees)
+    {
+        m_xRot = std::clamp(m_xRot + pitchDegrees, -89.0f, 89.0f);
+        m_yRot += yawDegrees;
+        const glm::quat yRot = glm::angleAxis(glm::radians(m_yRot), glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::quat xRot = glm::angleAxis(glm::radians(m_xRot), glm::vec3(1.0f, 0.0f, 0.0f));
+        m_owner->SetRotation(glm::normalize(yRot * xRot));
+    }
+
     void PlayerControllerComponent::Update(float deltaTime)
     {
         auto& inputManager = Engine::GetInstance().GetInputManager();
@@ -183,13 +192,20 @@ namespace eng
             float deltaX = currentPos.x - oldPos.x;
             float deltaY = currentPos.y - oldPos.y;
 
+            // Mouse movement is already a displacement, so it must NOT be
+            // scaled by the frame time (that made sensitivity drop as the frame
+            // rate rose). The 1/60 reference keeps the authored sensitivity
+            // values feeling as they did at 60 fps, now at every frame rate.
+            constexpr float kLookReferenceStep = 1.0f / 60.0f;
+            const float lookScale = m_sensitivity * kLookReferenceStep;
+
             // rot around Y axis
-            float yDeltaAngle = -deltaX * m_sensitivity * deltaTime;
+            float yDeltaAngle = -deltaX * lookScale;
             m_yRot += yDeltaAngle;
             glm::quat yRot = glm::angleAxis(glm::radians(m_yRot), glm::vec3(0.0f, 1.0f, 0.0f));
 
             // rot around X axis
-            float xDeltaAngle = -deltaY * m_sensitivity * deltaTime;
+            float xDeltaAngle = -deltaY * lookScale;
             m_xRot += xDeltaAngle;
             m_xRot = std::clamp(m_xRot, -89.0f, 89.0f);
             glm::quat xRot = glm::angleAxis(glm::radians(m_xRot), glm::vec3(1.0f, 0.0f, 0.0f));

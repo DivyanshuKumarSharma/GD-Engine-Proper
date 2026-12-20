@@ -1,0 +1,49 @@
+# Verified runs - Release build, Windows 11, MSVC 19.44 (x64), 4 December 2026
+
+$ GameDevelopmentProject --bot-record run.gdrun --bot-seconds 70
+[Drill] Completed 'DRILL 01 - TARGET PRACTICE' in 00:00.82 | accuracy 100% | score 7418
+[Drill] Completed 'DRILL 02 - SPEED COURSE' in 00:09.89 | accuracy 86% | score 8230
+[Drill] Completed 'DRILL 03 - FINAL TEST' in 00:06.83 | accuracy 100% | score 12817
+Run recorded: run.gdrun  (completed, 4987 ticks, score 24566, 31/34 hits)
+Aim report: 31/34 hits, reaction 0.07 s, 0.21 s between kills, misses off by 0.60 deg, grouping 1.0 cm high / 1.2 cm right
+
+$ GameDevelopmentProject --verify run.gdrun
+Verifying run: 4987 ticks (41.56 s), recorded <timestamp> by bot
+Simulated 4987 ticks: RunComplete, score 24566, hits 31/34, time 17.533 s
+Aim report (recomputed): 31/34 hits, reaction 0.07 s, 0.21 s between kills, misses off by 0.60 deg, grouping 1.0 cm high / 1.2 cm right
+RUN VERIFIED - every claim and all 84 checkpoints reproduced by re-simulation
+REVIEW: 1 plausibility flag(s) - inputs look automated:
+  - median first-shot reaction 0.067 s is below the human floor (0.12 s)
+(exit code 3)
+
+$ GameDevelopmentProject --verify run.gdrun --tamper claims
+[tamper] inflated the claimed score by 500 and hits by 1
+Verifying run: 4987 ticks (41.56 s), recorded <timestamp> by bot
+Simulated 4987 ticks: RunComplete, score 24566, hits 31/34, time 17.533 s
+Aim report (recomputed): 31/34 hits, reaction 0.07 s, 0.21 s between kills, misses off by 0.60 deg, grouping 1.0 cm high / 1.2 cm right
+  - hits: claimed 32, simulated 31
+  - score: claimed 25066, simulated 24566
+RUN REJECTED
+(exit code 2)
+
+$ GameDevelopmentProject --verify run.gdrun --tamper input
+[tamper] nudged the aim by 6 px for 30 ticks from tick 2493
+Verifying run: 4987 ticks (41.56 s), recorded <timestamp> by bot
+Simulated 4987 ticks: Playing, score 0, hits 22/34, time 28.742 s
+Aim report (recomputed): 22/34 hits, reaction 0.04 s, 0.21 s between kills, misses off by 71.59 deg, grouping 1.4 cm low / 0.9 cm right
+  - simulation diverged from the recording at checkpoint tick 2520 (21.00 s)
+  - completed: claimed yes, simulated no
+  - finalState: claimed RunComplete, simulated Playing
+  - drillIndex: claimed 2, simulated 1
+  - runTimeSeconds: claimed 17.533334247767925, simulated 28.741668165661395
+  - hits: claimed 31, simulated 22
+  - score: claimed 24566, simulated 0
+  - objectiveScore: claimed 10000, simulated 0
+  - accuracyBonus: claimed 1820, simulated 0
+  - timeBonus: claimed 12746, simulated 0
+  - drillCount: claimed 3, simulated 1
+RUN REJECTED
+(exit code 2)
+
+$ Debug/GameDevelopmentProject --verify run.gdrun    # Release-recorded run, Debug verifier
+RUN VERIFIED - every claim and all 84 checkpoints reproduced by re-simulation

@@ -6,9 +6,25 @@
 
 class Player;
 
+namespace eng
+{
+    class GameObject;
+}
+
 namespace game
 {
     struct PlayerStats;
+
+    // Everything known about one resolved round (telemetry / aim analysis).
+    struct ShotOutcome
+    {
+        glm::vec3 origin = glm::vec3(0.0f);
+        glm::vec3 direction = glm::vec3(0.0f, 0.0f, -1.0f); // unit
+        bool hitSurface = false;      // the ray hit anything at all
+        bool hitInteractive = false;  // counted as a hit (target / dynamic body)
+        glm::vec3 point = glm::vec3(0.0f);
+        eng::GameObject* object = nullptr; // valid only during the emit
+    };
 
     // Consumes the player's fired shots each frame and resolves them with a
     // hitscan ray from the camera:
@@ -26,9 +42,10 @@ namespace game
         void Update(float deltaTime);
 
         Signal<glm::vec3> onHitConfirmed;   // hit position, for the HUD hit marker
+        Signal<const ShotOutcome&> onShotResolved; // every round, hit or miss
 
     private:
-        void ResolveShot(const glm::vec3& origin, const glm::vec3& direction);
+        void ResolveShot(const glm::vec3& origin, const glm::vec3& direction, float damage);
 
         Player* m_player = nullptr;
         PlayerStats* m_stats = nullptr;
